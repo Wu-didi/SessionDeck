@@ -1,4 +1,4 @@
-import { RefreshIcon, SearchIcon } from "./Icons";
+import { PlusIcon, RefreshIcon, SearchIcon } from "./Icons";
 
 type HeaderProps = {
   query: string;
@@ -8,6 +8,8 @@ type HeaderProps = {
   refreshing: boolean;
   connected: boolean;
   version?: string | null;
+  onNewSession: () => void;
+  newSessionDisabled?: boolean;
 };
 
 export function Header({
@@ -18,6 +20,8 @@ export function Header({
   refreshing,
   connected,
   version,
+  onNewSession,
+  newSessionDisabled,
 }: HeaderProps) {
   return (
     <header className="app-header">
@@ -40,6 +44,9 @@ export function Header({
       </div>
 
       <div className="runtime-info" title={version ? `Codex ${version}` : undefined}>
+        <button className="button primary compact new-session-button" onClick={onNewSession} disabled={newSessionDisabled}>
+          <PlusIcon size={14} />New conversation
+        </button>
         <span className={`status-dot ${connected ? "online" : "offline"}`} />
         <span>{connected ? "Codex connected" : "Disconnected"}</span>
         <button className="icon-button" onClick={onRefresh} disabled={refreshing} title="Refresh sessions">

@@ -59,6 +59,12 @@ export type StartedTurn = {
   status: string;
 };
 
+export type CreatedSession = {
+  sessionId: string;
+  turnId: string;
+  status: string;
+};
+
 export type InteractionOption = {
   label: string;
   description: string;

@@ -14,8 +14,8 @@ use serde_json::{json, Value};
 use super::cli::configure_external_command;
 use super::error::CodexError;
 use super::model::{
-    ConversationMetadata, InteractionOption, InteractionQuestion, PendingInteraction, RawThread,
-    StartedTurn,
+    ConversationMetadata, CreatedSession, InteractionOption, InteractionQuestion,
+    PendingInteraction, RawThread, StartedTurn,
 };
 
 type RpcResult = Result<Value, CodexError>;
@@ -48,6 +48,16 @@ struct ThreadListResponse {
 #[derive(Deserialize)]
 struct ThreadReadResponse {
     thread: RawThread,
+}
+
+#[derive(Deserialize)]
+struct ThreadStartResponse {
+    thread: StartedThreadResponse,
+}
+
+#[derive(Deserialize)]
+struct StartedThreadResponse {
+    id: String,
 }
 
 #[derive(Deserialize)]
@@ -186,6 +196,38 @@ impl AppServerClient {
                 "approvalPolicy": "on-request"
             }),
         )?;
+        self.start_turn_request(thread_id, message, client_user_message_id)
+    }
+
+    pub fn create_thread(
+        &self,
+        cwd: &str,
+        message: &str,
+        client_user_message_id: &str,
+    ) -> Result<CreatedSession, CodexError> {
+        let response = self.request(
+            "thread/start",
+            json!({
+                "cwd": cwd,
+                "approvalPolicy": "on-request"
+            }),
+        )?;
+        let response: ThreadStartResponse = serde_json::from_value(response)?;
+        let started =
+            self.start_turn_request(&response.thread.id, message, client_user_message_id)?;
+        Ok(CreatedSession {
+            session_id: response.thread.id,
+            turn_id: started.turn_id,
+            status: started.status,
+        })
+    }
+
+    fn start_turn_request(
+        &self,
+        thread_id: &str,
+        message: &str,
+        client_user_message_id: &str,
+    ) -> Result<StartedTurn, CodexError> {
         let response = self.request(
             "turn/start",
             json!({

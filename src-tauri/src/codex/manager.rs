@@ -6,7 +6,8 @@ use super::app_server::AppServerClient;
 use super::cli::{codex_version, find_codex_executable};
 use super::error::CodexError;
 use super::model::{
-    CodexSession, PendingInteraction, RuntimeStatus, SessionConversation, StartedTurn,
+    CodexSession, CreatedSession, PendingInteraction, RuntimeStatus, SessionConversation,
+    StartedTurn,
 };
 use super::project::ProjectResolver;
 use serde_json::Value;
@@ -134,18 +135,42 @@ impl CodexManager {
         if message.is_empty() {
             return Err(CodexError::EmptyMessage);
         }
-        let sequence = self.next_user_message_id.fetch_add(1, Ordering::Relaxed);
-        let timestamp = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos();
-        let client_message_id =
-            format!("sessiondeck-{}-{timestamp}-{sequence}", std::process::id());
+        let client_message_id = self.next_client_message_id();
         eprintln!(
             "[SessionDeck] Starting chat turn for session {id} ({} bytes)",
             message.len()
         );
         self.with_client(|client| client.start_turn(id, message, &client_message_id))
+    }
+
+    pub fn create_session(&self, cwd: &str, message: &str) -> Result<CreatedSession, CodexError> {
+        let cwd = std::path::Path::new(cwd);
+        if !cwd.is_absolute() || !cwd.is_dir() {
+            return Err(CodexError::InvalidProjectDirectory(
+                cwd.display().to_string(),
+            ));
+        }
+        let message = message.trim();
+        if message.is_empty() {
+            return Err(CodexError::EmptyMessage);
+        }
+        let cwd = cwd.to_string_lossy();
+        let client_message_id = self.next_client_message_id();
+        eprintln!(
+            "[SessionDeck] Creating session in project directory ({} path bytes, {} message bytes)",
+            cwd.len(),
+            message.len()
+        );
+        self.with_client(|client| client.create_thread(&cwd, message, &client_message_id))
+    }
+
+    fn next_client_message_id(&self) -> String {
+        let sequence = self.next_user_message_id.fetch_add(1, Ordering::Relaxed);
+        let timestamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        format!("sessiondeck-{}-{timestamp}-{sequence}", std::process::id())
     }
 
     pub fn pending_interactions(&self, id: &str) -> Result<Vec<PendingInteraction>, CodexError> {
@@ -193,6 +218,67 @@ impl CodexManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rejects_an_invalid_project_before_connecting_to_codex() {
+        let manager = CodexManager::default();
+        let error = manager
+            .create_session("relative/project", "hello")
+            .expect_err("a relative project path must be rejected");
+        assert!(matches!(error, CodexError::InvalidProjectDirectory(_)));
+    }
+
+    #[test]
+    fn rejects_an_empty_first_message_before_connecting_to_codex() {
+        let manager = CodexManager::default();
+        let error = manager
+            .create_session("/tmp", "   ")
+            .expect_err("an empty first message must be rejected");
+        assert!(matches!(error, CodexError::EmptyMessage));
+    }
+
+    #[test]
+    #[ignore = "write-enabled live test; creates a real local Codex session and sends one prompt"]
+    fn creates_a_real_session_and_receives_the_first_reply() {
+        use std::thread;
+        use std::time::Duration;
+
+        let manager = CodexManager::default();
+        let project = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .expect("the Tauri crate should live inside the project");
+        let created = manager
+            .create_session(
+                project.to_str().expect("the project path should be UTF-8"),
+                "Reply with exactly: SessionDeck new conversation works.",
+            )
+            .expect("the live session should be created");
+        assert!(!created.session_id.is_empty());
+        assert!(!created.turn_id.is_empty());
+
+        for _ in 0..90 {
+            thread::sleep(Duration::from_secs(1));
+            let conversation = manager
+                .get_conversation(&created.session_id)
+                .expect("the live session should remain readable")
+                .expect("the created session should exist");
+            let Some(turn) = conversation
+                .turns
+                .iter()
+                .find(|turn| turn.id == created.turn_id)
+            else {
+                continue;
+            };
+            if turn.status.to_ascii_lowercase() == "inprogress" {
+                continue;
+            }
+            assert!(turn.items.iter().any(|item| item.role == "user"));
+            assert!(turn.items.iter().any(|item| item.role == "assistant"));
+            return;
+        }
+
+        panic!("Codex did not finish the first reply within 90 seconds");
+    }
 
     #[test]
     #[ignore = "read-only live test; requires an installed Codex CLI and local session index"]

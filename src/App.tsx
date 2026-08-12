@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { AppServerCodexAdapter } from "./adapters/codex/AppServerCodexAdapter";
 import { Header } from "./components/Header";
+import { NewSessionDialog } from "./components/NewSessionDialog";
 import { Notice, type NoticeState } from "./components/Notice";
 import { SessionDetails } from "./components/SessionDetails";
 import { SessionList } from "./components/SessionList";
@@ -55,6 +56,7 @@ export default function App() {
   const [pendingInteractions, setPendingInteractions] = useState<Record<string, PendingInteraction[]>>({});
   const [resolvingInteractionId, setResolvingInteractionId] = useState<string | null>(null);
   const [interactionErrors, setInteractionErrors] = useState<Record<string, string>>({});
+  const [newSessionOpen, setNewSessionOpen] = useState(false);
   const [renameState, renameDispatch] = useReducer(renameReducer, { status: "idle" });
 
   const loadConversation = useCallback(async (id: string) => {
@@ -130,20 +132,7 @@ export default function App() {
 
   const selected = sessions.find((session) => session.id === selectedId) ?? null;
 
-  const handleSendMessage = useCallback(async (message: string) => {
-    if (!selected) return;
-    const sessionId = selected.id;
-    setChatStates((current) => ({ ...current, [sessionId]: { status: "starting" } }));
-    let started;
-    try {
-      started = await adapter.sendMessage(sessionId, message);
-      setChatStates((current) => ({ ...current, [sessionId]: { status: "responding" } }));
-    } catch (error) {
-      const message = errorMessage(error);
-      setChatStates((current) => ({ ...current, [sessionId]: { status: "starting", error: message } }));
-      throw error;
-    }
-
+  const monitorTurn = useCallback((sessionId: string, turnId: string) => {
     const pollResponse = async () => {
       let consecutiveErrors = 0;
       for (let attempt = 0; attempt < 600; attempt += 1) {
@@ -155,7 +144,7 @@ export default function App() {
           if (!conversation) throw new Error("Codex could not reload this session.");
           consecutiveErrors = 0;
           setConversations((current) => ({ ...current, [sessionId]: conversation }));
-          const turn = conversation.turns.find((entry) => entry.id === started.turnId);
+          const turn = conversation.turns.find((entry) => entry.id === turnId);
           if (turn && turn.status.toLocaleLowerCase() !== "inprogress") {
             setChatStates((current) => {
               const next = { ...current };
@@ -182,7 +171,47 @@ export default function App() {
       }));
     };
     void pollResponse();
-  }, [adapter, refreshSessions, selected]);
+  }, [adapter, refreshSessions]);
+
+  const handleSendMessage = useCallback(async (message: string) => {
+    if (!selected) return;
+    const sessionId = selected.id;
+    setChatStates((current) => ({ ...current, [sessionId]: { status: "starting" } }));
+    try {
+      const started = await adapter.sendMessage(sessionId, message);
+      setChatStates((current) => ({ ...current, [sessionId]: { status: "responding" } }));
+      monitorTurn(sessionId, started.turnId);
+    } catch (error) {
+      const message = errorMessage(error);
+      setChatStates((current) => ({ ...current, [sessionId]: { status: "starting", error: message } }));
+      throw error;
+    }
+  }, [adapter, monitorTurn, selected]);
+
+  const handleCreateSession = useCallback(async (cwd: string, message: string) => {
+    const created = await adapter.createSession(cwd, message);
+    setChatStates((current) => ({
+      ...current,
+      [created.sessionId]: { status: "responding" },
+    }));
+    setQuery("");
+    setView({ kind: "all" });
+    monitorTurn(created.sessionId, created.turnId);
+    try {
+      const nextSessions = await service.list();
+      setSessions(nextSessions);
+      setSelectedId(created.sessionId);
+    } catch (error) {
+      setLoadError(errorMessage(error));
+      setNotice({
+        kind: "error",
+        title: "Conversation created, but the list did not refresh",
+        message: "Use the refresh button to open the new Session.",
+      });
+    } finally {
+      setNewSessionOpen(false);
+    }
+  }, [adapter, monitorTurn, service]);
 
   const handleResolveInteraction = useCallback(async (
     interaction: PendingInteraction,
@@ -330,6 +359,7 @@ export default function App() {
         return;
       }
       if (event.key === "Escape") {
+        if (newSessionOpen) return;
         if (renameState.status !== "idle") renameDispatch({ type: "cancel" });
         else if (query) setQuery("");
         return;
@@ -353,7 +383,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleResume, query, renameState.status, selected, selectedId, visibleSessions]);
+  }, [handleResume, newSessionOpen, query, renameState.status, selected, selectedId, visibleSessions]);
 
   return (
     <main className="app-shell">
@@ -365,6 +395,8 @@ export default function App() {
         refreshing={loading}
         connected={Boolean(runtime?.appServerAvailable && !loadError)}
         version={runtime?.codexVersion}
+        onNewSession={() => setNewSessionOpen(true)}
+        newSessionDisabled={!runtime?.appServerAvailable}
       />
 
       {loadError && !sessions.length ? (
@@ -422,6 +454,14 @@ export default function App() {
           notice={{ kind: "error", title: "Session refresh failed", message: `${loadError} Use the refresh button to retry.` }}
           onClose={() => setLoadError(null)}
           onCopyCommand={() => undefined}
+        />
+      )}
+      {newSessionOpen && (
+        <NewSessionDialog
+          initialDirectory={selected?.cwd}
+          onChooseDirectory={(initial) => adapter.chooseProjectDirectory(initial)}
+          onCreate={handleCreateSession}
+          onClose={() => setNewSessionOpen(false)}
         />
       )}
     </main>

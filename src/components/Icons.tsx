@@ -76,3 +76,7 @@ export function CheckIcon(props: IconProps) {
 export function AlertIcon(props: IconProps) {
   return <IconBase {...props}><path d="M12 3 2.5 20h19L12 3Z" /><path d="M12 9v4M12 17h.01" /></IconBase>;
 }
+
+export function PlusIcon(props: IconProps) {
+  return <IconBase {...props}><path d="M12 5v14M5 12h14" /></IconBase>;
+}

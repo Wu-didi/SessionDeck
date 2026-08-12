@@ -4,7 +4,7 @@
 
 SessionDeck is a local-first visual session manager for Codex CLI.
 
-Current stable release: **1.2.0**
+Current stable release: **1.3.0**
 
 Name your sessions.<br>
 Find the right conversation.<br>
@@ -20,6 +20,7 @@ SessionDeck does not replace Codex. It makes Codex CLI history usable.
 - Read user/Codex dialogue in chronological order with safe Markdown rendering
 - Lazy-load conversation history only when a session is selected
 - Continue an existing Codex session directly inside SessionDeck
+- Create a new Codex session in a chosen local project and send its first message
 - Persist human-readable names with `thread/name/set`
 - Group sessions by their Git repository or working-directory fallback
 - Search names, IDs, projects, paths, previews, and Git branches
@@ -32,6 +33,7 @@ SessionDeck does not replace Codex. It makes Codex CLI history usable.
 ## Requirements
 
 - Codex CLI with App Server support (developed against `codex-cli 0.147.0`)
+- Zenity or KDialog for the native project-directory picker
 - Node.js 18 or newer
 - Rust stable
 - Linux desktop libraries required by Tauri

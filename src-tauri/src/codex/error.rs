@@ -24,6 +24,8 @@ pub enum CodexError {
     EmptyName,
     #[error("message cannot be empty")]
     EmptyMessage,
+    #[error("project directory does not exist or is not a directory: {0}")]
+    InvalidProjectDirectory(String),
 }
 
 impl CodexError {

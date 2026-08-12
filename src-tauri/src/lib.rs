@@ -1,12 +1,16 @@
 #![cfg_attr(not(feature = "desktop-app"), allow(dead_code))]
 
 mod codex;
+mod project_picker;
 mod terminal;
 
 #[cfg(feature = "desktop-app")]
 use codex::{
-    CodexManager, CodexSession, PendingInteraction, RuntimeStatus, SessionConversation, StartedTurn,
+    CodexManager, CodexSession, CreatedSession, PendingInteraction, RuntimeStatus,
+    SessionConversation, StartedTurn,
 };
+#[cfg(feature = "desktop-app")]
+use project_picker::select_project_directory;
 #[cfg(feature = "desktop-app")]
 use serde_json::Value;
 #[cfg(feature = "desktop-app")]
@@ -56,6 +60,24 @@ fn send_session_message(
     manager
         .send_message(&id, &message)
         .map_err(|error| error.to_string())
+}
+
+#[cfg(feature = "desktop-app")]
+#[tauri::command]
+fn create_session(
+    cwd: String,
+    message: String,
+    manager: tauri::State<'_, CodexManager>,
+) -> Result<CreatedSession, String> {
+    manager
+        .create_session(&cwd, &message)
+        .map_err(|error| error.to_string())
+}
+
+#[cfg(feature = "desktop-app")]
+#[tauri::command]
+fn choose_project_directory(initial: Option<String>) -> Result<Option<String>, String> {
+    select_project_directory(initial.as_deref())
 }
 
 #[cfg(feature = "desktop-app")]
@@ -185,6 +207,8 @@ pub fn run() {
             get_session,
             get_session_conversation,
             send_session_message,
+            create_session,
+            choose_project_directory,
             list_session_interactions,
             resolve_session_interaction,
             rename_session,

@@ -1,10 +1,12 @@
-import type { CodexSession, InteractionResolution, PendingInteraction, ResumeResult, SessionConversation, StartedTurn } from "../../types/session";
+import type { CodexSession, CreatedSession, InteractionResolution, PendingInteraction, ResumeResult, SessionConversation, StartedTurn } from "../../types/session";
 
 export interface CodexAdapter {
   listSessions(): Promise<CodexSession[]>;
   getSession(id: string): Promise<CodexSession | null>;
   getConversation(id: string): Promise<SessionConversation | null>;
   sendMessage(id: string, message: string): Promise<StartedTurn>;
+  createSession(cwd: string, message: string): Promise<CreatedSession>;
+  chooseProjectDirectory(initial?: string | null): Promise<string | null>;
   listInteractions(id: string): Promise<PendingInteraction[]>;
   resolveInteraction(requestId: string, resolution: InteractionResolution): Promise<void>;
   renameSession(id: string, name: string): Promise<void>;

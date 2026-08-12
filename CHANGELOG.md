@@ -2,6 +2,17 @@
 
 All notable changes to SessionDeck are recorded here.
 
+## 1.3.0 — 2026-08-12
+
+Adds first-class creation of new Codex conversations from SessionDeck.
+
+- Open a new-conversation dialog from the application header.
+- Choose an existing local project with a native directory picker or enter its path directly.
+- Create the underlying Codex thread with the selected project as its real working directory.
+- Send the first message immediately, switch to the new Session, and stream its progress through the existing conversation view.
+- Validate project directories before contacting Codex and keep approval handling enabled for the new thread.
+- Verify the complete flow against the locally installed Codex App Server with a real disposable test conversation.
+
 ## 1.2.0 — 2026-08-12
 
 Adds a focused conversation reader and the first in-app Codex messaging flow.

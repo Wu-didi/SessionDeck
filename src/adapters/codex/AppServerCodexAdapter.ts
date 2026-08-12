@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { CodexSession, InteractionResolution, PendingInteraction, ResumeResult, RuntimeStatus, SessionConversation, StartedTurn } from "../../types/session";
+import type { CodexSession, CreatedSession, InteractionResolution, PendingInteraction, ResumeResult, RuntimeStatus, SessionConversation, StartedTurn } from "../../types/session";
 import type { CodexAdapter } from "./CodexAdapter";
 import { readPinnedIds, writePinnedIds } from "./pin-store";
 
@@ -29,6 +29,14 @@ export class AppServerCodexAdapter implements CodexAdapter {
 
   async sendMessage(id: string, message: string): Promise<StartedTurn> {
     return invoke<StartedTurn>("send_session_message", { id, message });
+  }
+
+  async createSession(cwd: string, message: string): Promise<CreatedSession> {
+    return invoke<CreatedSession>("create_session", { cwd, message });
+  }
+
+  async chooseProjectDirectory(initial?: string | null): Promise<string | null> {
+    return invoke<string | null>("choose_project_directory", { initial: initial ?? null });
   }
 
   async listInteractions(id: string): Promise<PendingInteraction[]> {
