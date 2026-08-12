@@ -1,14 +1,29 @@
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::app_server::AppServerClient;
 use super::cli::{codex_version, find_codex_executable};
 use super::error::CodexError;
-use super::model::{CodexSession, RuntimeStatus};
+use super::model::{
+    CodexSession, PendingInteraction, RuntimeStatus, SessionConversation, StartedTurn,
+};
 use super::project::ProjectResolver;
+use serde_json::Value;
+use std::collections::HashMap;
 
-#[derive(Default)]
 pub struct CodexManager {
     client: Mutex<Option<AppServerClient>>,
+    next_user_message_id: AtomicU64,
+}
+
+impl Default for CodexManager {
+    fn default() -> Self {
+        Self {
+            client: Mutex::new(None),
+            next_user_message_id: AtomicU64::new(1),
+        }
+    }
 }
 
 impl CodexManager {
@@ -84,7 +99,7 @@ impl CodexManager {
     }
 
     pub fn get_session(&self, id: &str) -> Result<Option<CodexSession>, CodexError> {
-        let raw = match self.with_client(|client| client.read_thread(id)) {
+        let raw = match self.with_client(|client| client.read_thread(id, false)) {
             Ok(raw) => raw,
             Err(CodexError::Rpc(message)) if message.to_ascii_lowercase().contains("not found") => {
                 return Ok(None)
@@ -96,6 +111,60 @@ impl CodexManager {
         Ok(Some(CodexSession::from_raw(raw, false, project)))
     }
 
+    pub fn get_conversation(&self, id: &str) -> Result<Option<SessionConversation>, CodexError> {
+        eprintln!("[SessionDeck] Loading conversation for session {id}");
+        let raw = match self.with_client(|client| client.read_thread(id, true)) {
+            Ok(raw) => raw,
+            Err(CodexError::Rpc(message)) if message.to_ascii_lowercase().contains("not found") => {
+                return Ok(None)
+            }
+            Err(error) => return Err(error),
+        };
+        let conversation = SessionConversation::from_raw(raw);
+        eprintln!(
+            "[SessionDeck] Loaded {} turns and {} dialogue messages",
+            conversation.turns.len(),
+            conversation.item_count
+        );
+        Ok(Some(conversation))
+    }
+
+    pub fn send_message(&self, id: &str, message: &str) -> Result<StartedTurn, CodexError> {
+        let message = message.trim();
+        if message.is_empty() {
+            return Err(CodexError::EmptyMessage);
+        }
+        let sequence = self.next_user_message_id.fetch_add(1, Ordering::Relaxed);
+        let timestamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let client_message_id =
+            format!("sessiondeck-{}-{timestamp}-{sequence}", std::process::id());
+        eprintln!(
+            "[SessionDeck] Starting chat turn for session {id} ({} bytes)",
+            message.len()
+        );
+        self.with_client(|client| client.start_turn(id, message, &client_message_id))
+    }
+
+    pub fn pending_interactions(&self, id: &str) -> Result<Vec<PendingInteraction>, CodexError> {
+        self.with_client(|client| client.pending_interactions(id))
+    }
+
+    pub fn resolve_interaction(
+        &self,
+        request_id: &str,
+        action: &str,
+        answers: &HashMap<String, Vec<String>>,
+        form_data: Option<Value>,
+    ) -> Result<(), CodexError> {
+        eprintln!("[SessionDeck] Resolving App Server interaction ({action})");
+        self.with_client(|client| {
+            client.resolve_interaction(request_id, action, answers, form_data.clone())
+        })
+    }
+
     pub fn rename_session(&self, id: &str, name: &str) -> Result<(), CodexError> {
         let name = name.trim();
         if name.is_empty() {
@@ -103,7 +172,7 @@ impl CodexManager {
         }
         eprintln!("[SessionDeck] Renaming session {id}");
         self.with_client(|client| client.rename_thread(id, name))?;
-        let persisted = self.with_client(|client| client.read_thread(id))?;
+        let persisted = self.with_client(|client| client.read_thread(id, false))?;
         if persisted.name.as_deref() != Some(name) {
             return Err(CodexError::RenameNotPersisted);
         }
@@ -127,8 +196,9 @@ mod tests {
 
     #[test]
     #[ignore = "read-only live test; requires an installed Codex CLI and local session index"]
-    fn lists_real_local_sessions_without_mutation() {
-        let sessions = CodexManager::default()
+    fn lists_and_reads_a_real_local_session_without_mutation() {
+        let manager = CodexManager::default();
+        let sessions = manager
             .list_sessions()
             .expect("local Codex sessions should be readable");
         assert!(
@@ -140,5 +210,22 @@ mod tests {
         assert!(sessions
             .windows(2)
             .all(|pair| pair[0].updated_at >= pair[1].updated_at));
+
+        let selected = sessions.first().expect("expected a recent session");
+        let conversation = manager
+            .get_conversation(&selected.id)
+            .expect("conversation history should be readable")
+            .expect("the selected session should still exist");
+        assert_eq!(conversation.session_id, selected.id);
+        assert!(!conversation.turns.is_empty());
+        assert!(conversation.item_count > 0);
+        assert_eq!(
+            conversation.item_count,
+            conversation
+                .turns
+                .iter()
+                .map(|turn| turn.items.len())
+                .sum::<usize>()
+        );
     }
 }

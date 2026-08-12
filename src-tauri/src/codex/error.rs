@@ -22,6 +22,8 @@ pub enum CodexError {
     RenameNotPersisted,
     #[error("session name cannot be empty")]
     EmptyName,
+    #[error("message cannot be empty")]
+    EmptyMessage,
 }
 
 impl CodexError {

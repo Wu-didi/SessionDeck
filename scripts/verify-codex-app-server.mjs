@@ -55,7 +55,7 @@ function projectName(cwd) {
 
 try {
   const initialized = await request("initialize", {
-    clientInfo: { name: "sessiondeck-verifier", title: "SessionDeck verifier", version: "0.1.0" },
+    clientInfo: { name: "sessiondeck-verifier", title: "SessionDeck verifier", version: "1.2.0" },
     capabilities: { experimentalApi: false, requestAttestation: false },
   });
   notify("initialized");

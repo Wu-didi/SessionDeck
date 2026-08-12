@@ -7,6 +7,10 @@ function mockAdapter(overrides: Partial<CodexAdapter> = {}): CodexAdapter {
   return {
     listSessions: vi.fn().mockResolvedValue([]),
     getSession: vi.fn().mockResolvedValue(null),
+    getConversation: vi.fn().mockResolvedValue(null),
+    sendMessage: vi.fn(),
+    listInteractions: vi.fn().mockResolvedValue([]),
+    resolveInteraction: vi.fn(),
     renameSession: vi.fn().mockResolvedValue(undefined),
     resumeSession: vi.fn(),
     archiveSession: vi.fn(),

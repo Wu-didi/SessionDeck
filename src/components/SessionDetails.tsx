@@ -1,9 +1,10 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Dispatch } from "react";
 import type { RenameAction, RenameState } from "../features/sessions/rename-state";
 import { formatDateTime } from "../features/sessions/format";
-import type { CodexSession } from "../types/session";
+import type { CodexSession, InteractionResolution, PendingInteraction, SessionConversation } from "../types/session";
 import { ArchiveIcon, CopyIcon, EditIcon, PlayIcon, StarIcon, TerminalIcon } from "./Icons";
+import { ConversationView } from "./ConversationView";
 
 type SessionDetailsProps = {
   session: CodexSession | null;
@@ -16,6 +17,17 @@ type SessionDetailsProps = {
   onTogglePin: () => void;
   onToggleArchive: () => void;
   busyAction: string | null;
+  conversation?: SessionConversation;
+  conversationLoading: boolean;
+  conversationError?: string | null;
+  onRetryConversation: () => void;
+  onSendMessage: (message: string) => Promise<void>;
+  conversationSending: boolean;
+  conversationSendError?: string | null;
+  pendingInteractions: PendingInteraction[];
+  resolvingInteractionId?: string | null;
+  interactionErrors: Record<string, string>;
+  onResolveInteraction: (interaction: PendingInteraction, resolution: InteractionResolution) => Promise<void>;
 };
 
 function DetailField({ label, value, mono = false, copyable = false, onCopy }: {
@@ -47,14 +59,27 @@ export function SessionDetails({
   onTogglePin,
   onToggleArchive,
   busyAction,
+  conversation,
+  conversationLoading,
+  conversationError,
+  onRetryConversation,
+  onSendMessage,
+  conversationSending,
+  conversationSendError,
+  pendingInteractions,
+  resolvingInteractionId,
+  interactionErrors,
+  onResolveInteraction,
 }: SessionDetailsProps) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const [tab, setTab] = useState<"conversation" | "details">("conversation");
   useEffect(() => {
     if (renameState.status === "editing" || renameState.status === "error") {
       inputRef.current?.focus();
       inputRef.current?.select();
     }
   }, [renameState.status]);
+  useEffect(() => setTab("conversation"), [session?.id]);
 
   if (!session) {
     return (
@@ -112,7 +137,26 @@ export function SessionDetails({
         <button className="button icon-action" onClick={onCopyCommand} title="Copy resume command"><TerminalIcon /></button>
       </div>
 
-      <div className="details-scroll">
+      <div className="details-tabs" role="tablist" aria-label="Session view">
+        <button role="tab" aria-selected={tab === "conversation"} className={tab === "conversation" ? "active" : ""} onClick={() => setTab("conversation")}>Conversation</button>
+        <button role="tab" aria-selected={tab === "details"} className={tab === "details" ? "active" : ""} onClick={() => setTab("details")}>Information</button>
+      </div>
+
+      {tab === "conversation" ? (
+        <ConversationView
+          conversation={conversation}
+          loading={conversationLoading}
+          error={conversationError}
+          onRetry={onRetryConversation}
+          onSend={onSendMessage}
+          sending={conversationSending}
+          sendError={conversationSendError}
+          interactions={pendingInteractions}
+          resolvingInteractionId={resolvingInteractionId}
+          interactionErrors={interactionErrors}
+          onResolveInteraction={onResolveInteraction}
+        />
+      ) : <div className="details-scroll">
         <section className="detail-section">
           <h3>Session</h3>
           <dl>
@@ -140,7 +184,7 @@ export function SessionDetails({
           </button>
           <p>{session.archived ? "Return this session to the active workspace." : "Hide this session from active project views."}</p>
         </section>
-      </div>
+      </div>}
     </aside>
   );
 }

@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { CodexSession, ResumeResult, RuntimeStatus } from "../../types/session";
+import type { CodexSession, InteractionResolution, PendingInteraction, ResumeResult, RuntimeStatus, SessionConversation, StartedTurn } from "../../types/session";
 import type { CodexAdapter } from "./CodexAdapter";
 import { readPinnedIds, writePinnedIds } from "./pin-store";
 
@@ -21,6 +21,27 @@ export class AppServerCodexAdapter implements CodexAdapter {
     const session = await invoke<CodexSession | null>("get_session", { id });
     if (!session) return null;
     return { ...session, pinned: readPinnedIds().has(id) };
+  }
+
+  async getConversation(id: string): Promise<SessionConversation | null> {
+    return invoke<SessionConversation | null>("get_session_conversation", { id });
+  }
+
+  async sendMessage(id: string, message: string): Promise<StartedTurn> {
+    return invoke<StartedTurn>("send_session_message", { id, message });
+  }
+
+  async listInteractions(id: string): Promise<PendingInteraction[]> {
+    return invoke<PendingInteraction[]>("list_session_interactions", { id });
+  }
+
+  async resolveInteraction(requestId: string, resolution: InteractionResolution): Promise<void> {
+    await invoke("resolve_session_interaction", {
+      requestId,
+      action: resolution.action,
+      answers: resolution.answers ?? {},
+      formData: resolution.formData ?? null,
+    });
   }
 
   async renameSession(id: string, name: string): Promise<void> {

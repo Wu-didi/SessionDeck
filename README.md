@@ -4,19 +4,22 @@
 
 SessionDeck is a local-first visual session manager for Codex CLI.
 
-Current stable release: **1.0.0**
+Current stable release: **1.2.0**
 
 Name your sessions.<br>
 Find the right conversation.<br>
-Resume instantly.
+Continue it instantly.
 
-> **Name it. Find it. Resume it.**
+> **Name it. Find it. Continue it.**
 
 SessionDeck does not replace Codex. It makes Codex CLI history usable.
 
 ## Core features
 
 - Browse real Codex sessions through Codex App Server
+- Read user/Codex dialogue in chronological order with safe Markdown rendering
+- Lazy-load conversation history only when a session is selected
+- Continue an existing Codex session directly inside SessionDeck
 - Persist human-readable names with `thread/name/set`
 - Group sessions by their Git repository or working-directory fallback
 - Search names, IDs, projects, paths, previews, and Git branches
@@ -91,7 +94,7 @@ The probe reports only field coverage and abbreviated IDs. It does not print con
 
 The React UI talks to a `CodexAdapter`, not to Codex internals. The Tauri backend starts `codex app-server --stdio`, completes the initialization handshake, and exchanges newline-delimited protocol messages. Raw threads are normalized before they reach React.
 
-Session listing requests active and archived threads in pages of 100, sorts by `updated_at`, and resolves each project from a valid Git root. Rename writes the real Codex thread name, reads the thread again, and fails visibly if the new name was not persisted. Resume launches a supported terminal in the captured cwd with the exact immutable session ID.
+Session listing requests active and archived threads in pages of 100, sorts by `updated_at`, and resolves each project from a valid Git root. Rename writes the real Codex thread name, reads the thread again, and fails visibly if the new name was not persisted. In-app messages resume the exact thread through App Server. When Codex requests a command, file change, extra permission, or user input, SessionDeck pauses the turn and shows the request before responding.
 
 See [Architecture](docs/architecture.md) and [Codex integration](docs/codex-integration.md) for implementation details.
 
@@ -122,6 +125,7 @@ If launch fails, SessionDeck shows and copies the exact manual resume command.
 - Desktop launch currently targets Linux.
 - Pin state is SessionDeck-local because Codex `0.147.0` has no native pinned field.
 - The Codex App Server command is still labeled experimental by the CLI.
+- In-app approval supports allow-once, allow-for-session, deny, and structured Codex questions. Specialized MCP forms may still require the terminal workflow.
 - SessionDeck caps a single refresh at 5,000 threads as a defensive limit.
 - macOS and Windows terminal launchers are not implemented yet.
 

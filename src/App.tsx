@@ -8,7 +8,7 @@ import { Sidebar, type SessionView } from "./components/Sidebar";
 import { searchSessions } from "./features/sessions/search";
 import { renameReducer } from "./features/sessions/rename-state";
 import { SessionService } from "./services/session-service";
-import type { CodexSession, RuntimeStatus } from "./types/session";
+import type { CodexSession, InteractionResolution, PendingInteraction, RuntimeStatus, SessionConversation } from "./types/session";
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -25,10 +25,20 @@ function headingForView(view: SessionView): string {
   return "All sessions";
 }
 
+type ChatState = {
+  status: "starting" | "responding";
+  error?: string;
+};
+
+function wait(milliseconds: number): Promise<void> {
+  return new Promise((resolve) => window.setTimeout(resolve, milliseconds));
+}
+
 export default function App() {
   const adapter = useMemo(() => new AppServerCodexAdapter(), []);
   const service = useMemo(() => new SessionService(adapter), [adapter]);
   const searchRef = useRef<HTMLInputElement>(null);
+  const conversationRequestsRef = useRef(new Set<string>());
   const [sessions, setSessions] = useState<CodexSession[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -38,7 +48,35 @@ export default function App() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [notice, setNotice] = useState<NoticeState | null>(null);
+  const [conversations, setConversations] = useState<Record<string, SessionConversation>>({});
+  const [conversationErrors, setConversationErrors] = useState<Record<string, string>>({});
+  const [conversationLoadingId, setConversationLoadingId] = useState<string | null>(null);
+  const [chatStates, setChatStates] = useState<Record<string, ChatState>>({});
+  const [pendingInteractions, setPendingInteractions] = useState<Record<string, PendingInteraction[]>>({});
+  const [resolvingInteractionId, setResolvingInteractionId] = useState<string | null>(null);
+  const [interactionErrors, setInteractionErrors] = useState<Record<string, string>>({});
   const [renameState, renameDispatch] = useReducer(renameReducer, { status: "idle" });
+
+  const loadConversation = useCallback(async (id: string) => {
+    if (conversationRequestsRef.current.has(id)) return;
+    conversationRequestsRef.current.add(id);
+    setConversationLoadingId(id);
+    setConversationErrors((current) => {
+      const next = { ...current };
+      delete next[id];
+      return next;
+    });
+    try {
+      const conversation = await adapter.getConversation(id);
+      if (!conversation) throw new Error("Codex could not find this session.");
+      setConversations((current) => ({ ...current, [id]: conversation }));
+    } catch (error) {
+      setConversationErrors((current) => ({ ...current, [id]: errorMessage(error) }));
+    } finally {
+      conversationRequestsRef.current.delete(id);
+      setConversationLoadingId((current) => current === id ? null : current);
+    }
+  }, [adapter]);
 
   const refreshSessions = useCallback(async (showSpinner = true) => {
     if (showSpinner) setLoading(true);
@@ -91,6 +129,97 @@ export default function App() {
   }, [selectedId, visibleSessions]);
 
   const selected = sessions.find((session) => session.id === selectedId) ?? null;
+
+  const handleSendMessage = useCallback(async (message: string) => {
+    if (!selected) return;
+    const sessionId = selected.id;
+    setChatStates((current) => ({ ...current, [sessionId]: { status: "starting" } }));
+    let started;
+    try {
+      started = await adapter.sendMessage(sessionId, message);
+      setChatStates((current) => ({ ...current, [sessionId]: { status: "responding" } }));
+    } catch (error) {
+      const message = errorMessage(error);
+      setChatStates((current) => ({ ...current, [sessionId]: { status: "starting", error: message } }));
+      throw error;
+    }
+
+    const pollResponse = async () => {
+      let consecutiveErrors = 0;
+      for (let attempt = 0; attempt < 600; attempt += 1) {
+        await wait(attempt === 0 ? 250 : 1_000);
+        try {
+          const interactions = await adapter.listInteractions(sessionId);
+          setPendingInteractions((current) => ({ ...current, [sessionId]: interactions }));
+          const conversation = await adapter.getConversation(sessionId);
+          if (!conversation) throw new Error("Codex could not reload this session.");
+          consecutiveErrors = 0;
+          setConversations((current) => ({ ...current, [sessionId]: conversation }));
+          const turn = conversation.turns.find((entry) => entry.id === started.turnId);
+          if (turn && turn.status.toLocaleLowerCase() !== "inprogress") {
+            setChatStates((current) => {
+              const next = { ...current };
+              delete next[sessionId];
+              return next;
+            });
+            setPendingInteractions((current) => ({ ...current, [sessionId]: [] }));
+            await refreshSessions(false);
+            return;
+          }
+        } catch (error) {
+          consecutiveErrors += 1;
+          if (consecutiveErrors < 3) continue;
+          setChatStates((current) => ({
+            ...current,
+            [sessionId]: { status: "responding", error: `The message was sent, but refresh failed: ${errorMessage(error)}` },
+          }));
+          return;
+        }
+      }
+      setChatStates((current) => ({
+        ...current,
+        [sessionId]: { status: "responding", error: "The response is still running. Reload the session to check it later." },
+      }));
+    };
+    void pollResponse();
+  }, [adapter, refreshSessions, selected]);
+
+  const handleResolveInteraction = useCallback(async (
+    interaction: PendingInteraction,
+    resolution: InteractionResolution,
+  ) => {
+    setResolvingInteractionId(interaction.requestId);
+    setInteractionErrors((current) => {
+      const next = { ...current };
+      delete next[interaction.requestId];
+      return next;
+    });
+    try {
+      await adapter.resolveInteraction(interaction.requestId, resolution);
+      setPendingInteractions((current) => ({
+        ...current,
+        [interaction.threadId]: (current[interaction.threadId] || [])
+          .filter((entry) => entry.requestId !== interaction.requestId),
+      }));
+    } catch (error) {
+      setInteractionErrors((current) => ({
+        ...current,
+        [interaction.requestId]: errorMessage(error),
+      }));
+    } finally {
+      setResolvingInteractionId((current) => current === interaction.requestId ? null : current);
+    }
+  }, [adapter]);
+
+  useEffect(() => {
+    if (
+      !selectedId
+      || conversations[selectedId]
+      || conversationErrors[selectedId]
+      || conversationRequestsRef.current.has(selectedId)
+    ) return;
+    void loadConversation(selectedId);
+  }, [conversationErrors, conversations, loadConversation, selectedId]);
 
   useEffect(() => {
     renameDispatch({ type: "cancel" });
@@ -267,6 +396,22 @@ export default function App() {
             onTogglePin={() => void handlePin()}
             onToggleArchive={() => void handleArchive()}
             busyAction={busyAction}
+            conversation={selected ? conversations[selected.id] : undefined}
+            conversationLoading={Boolean(selected && (
+              conversationLoadingId === selected.id
+              || (!conversations[selected.id] && !conversationErrors[selected.id])
+            ))}
+            conversationError={selected ? conversationErrors[selected.id] : null}
+            onRetryConversation={() => {
+              if (selected) void loadConversation(selected.id);
+            }}
+            onSendMessage={handleSendMessage}
+            conversationSending={Boolean(selected && chatStates[selected.id] && !chatStates[selected.id].error)}
+            conversationSendError={selected ? chatStates[selected.id]?.error : null}
+            pendingInteractions={selected ? pendingInteractions[selected.id] || [] : []}
+            resolvingInteractionId={resolvingInteractionId}
+            interactionErrors={interactionErrors}
+            onResolveInteraction={handleResolveInteraction}
           />
         </div>
       )}

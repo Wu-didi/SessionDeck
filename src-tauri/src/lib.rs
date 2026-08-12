@@ -4,7 +4,13 @@ mod codex;
 mod terminal;
 
 #[cfg(feature = "desktop-app")]
-use codex::{CodexManager, CodexSession, RuntimeStatus};
+use codex::{
+    CodexManager, CodexSession, PendingInteraction, RuntimeStatus, SessionConversation, StartedTurn,
+};
+#[cfg(feature = "desktop-app")]
+use serde_json::Value;
+#[cfg(feature = "desktop-app")]
+use std::collections::HashMap;
 #[cfg(feature = "desktop-app")]
 use terminal::{build_resume_command, LinuxTerminalLauncher, ResumeLaunchResult, TerminalLauncher};
 
@@ -27,6 +33,54 @@ fn get_session(
     manager: tauri::State<'_, CodexManager>,
 ) -> Result<Option<CodexSession>, String> {
     manager.get_session(&id).map_err(|error| error.to_string())
+}
+
+#[cfg(feature = "desktop-app")]
+#[tauri::command]
+fn get_session_conversation(
+    id: String,
+    manager: tauri::State<'_, CodexManager>,
+) -> Result<Option<SessionConversation>, String> {
+    manager
+        .get_conversation(&id)
+        .map_err(|error| error.to_string())
+}
+
+#[cfg(feature = "desktop-app")]
+#[tauri::command]
+fn send_session_message(
+    id: String,
+    message: String,
+    manager: tauri::State<'_, CodexManager>,
+) -> Result<StartedTurn, String> {
+    manager
+        .send_message(&id, &message)
+        .map_err(|error| error.to_string())
+}
+
+#[cfg(feature = "desktop-app")]
+#[tauri::command]
+fn list_session_interactions(
+    id: String,
+    manager: tauri::State<'_, CodexManager>,
+) -> Result<Vec<PendingInteraction>, String> {
+    manager
+        .pending_interactions(&id)
+        .map_err(|error| error.to_string())
+}
+
+#[cfg(feature = "desktop-app")]
+#[tauri::command]
+fn resolve_session_interaction(
+    request_id: String,
+    action: String,
+    answers: HashMap<String, Vec<String>>,
+    form_data: Option<Value>,
+    manager: tauri::State<'_, CodexManager>,
+) -> Result<(), String> {
+    manager
+        .resolve_interaction(&request_id, &action, &answers, form_data)
+        .map_err(|error| error.to_string())
 }
 
 #[cfg(feature = "desktop-app")]
@@ -129,6 +183,10 @@ pub fn run() {
             runtime_status,
             list_sessions,
             get_session,
+            get_session_conversation,
+            send_session_message,
+            list_session_interactions,
+            resolve_session_interaction,
             rename_session,
             archive_session,
             unarchive_session,

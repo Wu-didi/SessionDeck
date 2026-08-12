@@ -2,6 +2,29 @@
 
 All notable changes to SessionDeck are recorded here.
 
+## 1.2.0 — 2026-08-12
+
+Adds a focused conversation reader and the first in-app Codex messaging flow.
+
+- Lazy-load persisted dialogue for the selected Codex session.
+- Render user and Codex messages with safe Markdown and GitHub-flavored Markdown support.
+- Show turns in their natural chronological order.
+- Omit reasoning, commands, tool activity, and other implementation events from the reading view.
+- Continue a session in the app through `thread/resume` and `turn/start`, then refresh until the answer completes.
+- Handle App Server command, file, and permission approvals with allow-once, allow-for-session, and deny choices.
+- Render blocking Codex questions separately from the conversation and return structured answers.
+- Keep conversation payloads out of application logs and avoid executing raw HTML.
+- Verify real local histories ranging from 8 to more than 1,100 persisted items.
+
+## 1.1.0 — 2026-08-12
+
+Adds a complete, read-only conversation reader.
+
+- Lazy-load full persisted turns and items for the selected Codex session.
+- Render user and Codex messages with safe Markdown and GitHub-flavored Markdown support.
+- Keep conversation payloads out of application logs and avoid executing raw HTML.
+- Verify real local histories ranging from 8 to more than 1,100 persisted items.
+
 ## 1.0.0 — 2026-08-12
 
 First stable desktop release and the baseline for future development.

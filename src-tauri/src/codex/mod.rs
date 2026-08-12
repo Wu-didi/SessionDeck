@@ -9,4 +9,6 @@ pub(crate) use cli::configure_external_command;
 #[cfg(feature = "desktop-app")]
 pub use manager::CodexManager;
 #[cfg(feature = "desktop-app")]
-pub use model::{CodexSession, RuntimeStatus};
+pub use model::{
+    CodexSession, PendingInteraction, RuntimeStatus, SessionConversation, StartedTurn,
+};
