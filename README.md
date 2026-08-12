@@ -4,6 +4,8 @@
 
 SessionDeck is a local-first visual session manager for Codex CLI.
 
+Current stable release: **1.0.0**
+
 Name your sessions.<br>
 Find the right conversation.<br>
 Resume instantly.
